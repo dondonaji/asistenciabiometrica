@@ -1,33 +1,72 @@
+import { supabase } from "@/lib/supabase/client";
+
 export type AttendanceResult = {
     success: boolean;
     timestamp: string;
     location?: {
         lat: number;
         lng: number;
+        accuracy?: number;
     };
+    risk_level?: 'low' | 'medium' | 'high';
     message: string;
 };
 
-export async function registerAttendance(lat?: number, lng?: number): Promise<AttendanceResult> {
-    // Simulate network delay (500ms - 1.5s) to feel "real"
-    const delay = Math.random() * 1000 + 500;
-    await new Promise((resolve) => setTimeout(resolve, delay));
+export async function registerAttendance(
+    lat?: number,
+    lng?: number,
+    accuracy?: number,
+    evidenceUrl?: string | null,
+    employeeName?: string // New Parameter
+): Promise<AttendanceResult> {
 
-    // Mock Success (95% chance)
-    const isSuccess = Math.random() > 0.05;
+    // Determine risk level based on inputs
+    let risk_level = 'low';
+    if (!lat || !lng) risk_level = 'high';
+    else if ((accuracy || 0) > 100) risk_level = 'medium';
 
-    if (isSuccess) {
+    // Force high risk if no location but evidence provided (Manual override)
+    if (!lat && evidenceUrl) risk_level = 'high';
+
+    try {
+        const { error } = await supabase
+            .from('attendance_records')
+            .insert([
+                {
+                    latitude: lat || null,
+                    longitude: lng || null,
+                    accuracy_meters: accuracy || null,
+                    evidence_url: evidenceUrl || null,
+                    employee_name: employeeName || "Anonimo",
+                    risk_level: risk_level,
+                    device_info: {
+                        userAgent: navigator.userAgent,
+                        platform: navigator.platform,
+                        language: navigator.language,
+                        vendor: navigator.vendor
+                    }
+                },
+            ]);
+
+        if (error) {
+            console.error("Supabase error:", error);
+            throw error;
+        }
+
         return {
             success: true,
             timestamp: new Date().toISOString(),
-            location: lat && lng ? { lat, lng } : undefined,
+            location: lat && lng ? { lat, lng, accuracy } : undefined,
+            risk_level: risk_level as any,
             message: "Asistencia registrada correctamente.",
         };
-    } else {
+
+    } catch (error) {
+        console.error("Error registering attendance:", error);
         return {
             success: false,
             timestamp: new Date().toISOString(),
-            message: "No se pudo verificar la identidad. Intente de nuevo.",
+            message: "Error al guardar en base de datos. Intente de nuevo.",
         };
     }
 }
